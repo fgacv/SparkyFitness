@@ -7,6 +7,8 @@ jest.mock('@/hooks/Diary/useCaffeineKinetics', () => ({
   useActiveCaffeineQuery: jest.fn(),
 }));
 jest.mock('react-i18next', () => ({
+  // The card's delete hook pulls in the i18n bootstrap, which needs this.
+  initReactI18next: { type: '3rdParty', init: () => {} },
   useTranslation: () => ({
     t: (key: string, second?: unknown) => {
       if (typeof second === 'string') return second;

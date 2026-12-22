@@ -5,6 +5,14 @@ export const caffeineDoseSchema = z.object({
   mg: z.number(),
   name: z.string().optional(),
   is_estimated: z.boolean().optional(),
+  /** health_sync: a caffeine sample synced on its own, not part of the diary. */
+  kind: z.enum(['health_sync', 'food', 'supplement']).optional(),
+  /** food_entries.source, e.g. 'healthkit'; null for a manual log. */
+  source: z.string().nullable().optional(),
+  /** food_entries id; only for food and health_sync doses. */
+  entry_id: z.string().optional(),
+  /** YYYY-MM-DD */
+  entry_date: z.string().optional(),
 });
 
 export const caffeineActiveResponseSchema = z.object({
@@ -28,6 +36,15 @@ export const caffeineActiveResponseSchema = z.object({
   cutoff_dose_mg: z.number(),
   threshold_mg: z.number(),
   has_estimated_times: z.boolean(),
+  /** Everything taken on the requested date, food and supplements. */
+  daily_intake: z
+    .object({
+      total_mg: z.number(),
+      count: z.number(),
+      /** The day's caffeine goal; null when unset. */
+      limit_mg: z.number().nullable(),
+    })
+    .optional(),
 });
 
 export type CaffeineDoseApi = z.infer<typeof caffeineDoseSchema>;

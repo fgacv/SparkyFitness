@@ -4,6 +4,7 @@ import { getActiveCaffeineKinetics } from '../services/caffeineKineticsService.j
 import * as foodMisc from '../models/foodMisc.js';
 import * as preferenceRepo from '../models/preferenceRepository.js';
 import * as timezoneLoader from '../utils/timezoneLoader.js';
+import goalService from '../services/goalService.js';
 
 describe('Caffeine Dose Window and Fallback Hierarchy', () => {
   const userId = '11111111-1111-1111-1111-111111111111';
@@ -15,6 +16,9 @@ describe('Caffeine Dose Window and Fallback Hierarchy', () => {
       user_id: userId,
       caffeine_half_life_hours: 5.0,
       target_bedtime: '22:30:00',
+    } as any);
+    vi.spyOn(goalService, 'getUserGoals').mockResolvedValue({
+      caffeine_mg: 400,
     } as any);
   });
 
@@ -131,6 +135,100 @@ describe('Caffeine Dose Window and Fallback Hierarchy', () => {
     expect(result.doses[0].at).toBe('2026-09-05T06:00:00.000Z');
     expect(result.doses[0].is_estimated).toBe(false);
     expect(result.active_mg_now).toBe(100);
+  });
+
+  const foodDose = (
+    entryId: string,
+    entryDate: string,
+    entryTime: string,
+    amount: number,
+    entrySource: string | null = 'healthkit',
+    standalone = true
+  ) => ({
+    source: 'food' as const,
+    entry_id: entryId,
+    entry_source: entrySource,
+    is_standalone_caffeine: standalone,
+    entry_date: entryDate,
+    entry_time: entryTime,
+    meal_default_time: null,
+    taken_at: null,
+    amount,
+    name: entryId,
+  });
+
+  it('labels each dose and totals only the requested day', async () => {
+    vi.spyOn(foodMisc, 'getNutrientDosesForWindow').mockResolvedValue([
+      foodDose('yesterday', '2026-09-04', '20:00', 100),
+      foodDose('first', '2026-09-05', '08:00', 166),
+      foodDose('second', '2026-09-05', '08:00', 166),
+      foodDose('cappuccino', '2026-09-05', '09:00', 80, null, false),
+    ]);
+
+    const result = await getActiveCaffeineKinetics(userId, {
+      date: '2026-09-05',
+      now: '2026-09-05T10:00:00.000Z',
+    });
+
+    expect(result.daily_intake).toEqual({
+      total_mg: 412,
+      count: 3,
+      limit_mg: 400,
+    });
+    expect(result.doses).toHaveLength(4);
+    expect(result.doses[0]).toMatchObject({
+      kind: 'health_sync',
+      source: 'healthkit',
+      entry_id: 'yesterday',
+      entry_date: '2026-09-04',
+    });
+    expect(result.doses[3]).toMatchObject({ kind: 'food', source: null });
+  });
+
+  it('labels a supplement dose without an entry id', async () => {
+    vi.spyOn(foodMisc, 'getNutrientDosesForWindow').mockResolvedValue([
+      {
+        source: 'supplement',
+        entry_id: null,
+        entry_source: null,
+        entry_date: '2026-09-05',
+        entry_time: null,
+        meal_default_time: null,
+        taken_at: new Date('2026-09-05T06:00:00.000Z'),
+        amount: 200,
+        name: 'Pre-workout',
+      },
+    ]);
+
+    const result = await getActiveCaffeineKinetics(userId, {
+      date: '2026-09-05',
+    });
+
+    expect(result.doses[0]).toMatchObject({
+      kind: 'supplement',
+      source: null,
+    });
+    expect(result.doses[0]).not.toHaveProperty('entry_id');
+    expect(result.daily_intake).toMatchObject({ total_mg: 200, count: 1 });
+  });
+
+  it.each([
+    ['unset', () => Promise.resolve({ caffeine_mg: null })],
+    ['zero', () => Promise.resolve({ caffeine_mg: 0 })],
+    ['unreadable', () => Promise.reject(new Error('goals unavailable'))],
+  ])('reports no limit when the goal is %s', async (_label, goals) => {
+    vi.spyOn(foodMisc, 'getNutrientDosesForWindow').mockResolvedValue([]);
+    vi.spyOn(goalService, 'getUserGoals').mockImplementation(goals as any);
+
+    const result = await getActiveCaffeineKinetics(userId, {
+      date: '2026-09-05',
+    });
+
+    expect(result.daily_intake).toEqual({
+      total_mg: 0,
+      count: 0,
+      limit_mg: null,
+    });
   });
 
   it('calculates bedtimeAt as midnight of concluding day when target_bedtime is 00:00', async () => {

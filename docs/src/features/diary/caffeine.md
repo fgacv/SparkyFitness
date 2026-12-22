@@ -6,6 +6,10 @@ How much caffeine is still in your body, and when it drops low enough for sleep.
 
 The card is titled **Active Caffeine**. A day with no caffeine says **No caffeine logged for this day** and keeps its place in the layout.
 
+## Intake on this day
+
+The top of the card shows the day's total milligrams, the number of intakes, and a bar against your daily caffeine goal when you set one. Past the goal it says by how much you are over.
+
 ## The three tiles
 
 | Tile | What it shows |
@@ -22,7 +26,13 @@ An **Estimated times** badge appears when a drink had no time and the card worke
 
 ## Drinks counted
 
-The chips under the curve list each drink with its time and its milligrams. Remove the drink on the meal card and the curve updates.
+Open **Caffeine on this day** under the curve to see each dose with its time, its milligrams and where it came from: **Food diary**, **Supplement** or **Apple Health**. Remove a drink on its meal card and the curve updates. The chips below list doses from earlier days that still count.
+
+### Caffeine synced from Apple Health
+
+Some apps write caffeine to Apple Health on its own, with no food attached. Those doses count here, in the day's caffeine total and in Reports, but they are not listed as food in the Diary. Delete one from the list on this card. It comes back on the next sync if it is still in Apple Health.
+
+An imported food that has caffeine and other nutrients stays in the Diary.
 
 ## Settings
 

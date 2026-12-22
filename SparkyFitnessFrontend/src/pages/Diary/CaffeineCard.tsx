@@ -11,6 +11,7 @@ import { ReferenceDot, ReferenceLine } from 'recharts';
 import { KineticsChart, KineticsDoseChips } from '@/components/KineticsChart';
 import { useKineticsClock } from '@/hooks/useKineticsClock';
 import { formatRelativeDateTime, zonedDayBounds } from '@/utils/kineticsTime';
+import { CaffeineDailyIntake, CaffeineDayList } from './CaffeineIntake';
 import {
   activeCaffeineAt,
   caffeineCurve,
@@ -203,7 +204,19 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
     cutoff_dose_mg,
     threshold_mg,
     has_estimated_times,
+    daily_intake,
   } = data;
+
+  // An older server sends no entry dates: no day list, and the chips keep
+  // showing every recent dose.
+  const hasDayList = doses.some((dose) => dose.entry_date);
+  const chipDoses = hasDayList
+    ? recentDoses.filter((dose) =>
+        dose.entry_date
+          ? dose.entry_date < date
+          : new Date(dose.at).getTime() < dayStartMs
+      )
+    : recentDoses;
 
   const currentActiveMg = activeCaffeineAt(doses, referenceMs, half_life_hours);
 
@@ -285,6 +298,8 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
         )}
       </CardHeader>
       <CardContent className="space-y-4">
+        {daily_intake && <CaffeineDailyIntake intake={daily_intake} />}
+
         {/* Main Stats Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {/* Active Now */}
@@ -500,11 +515,20 @@ export const CaffeineCard = ({ date, userId }: CaffeineCardProps) => {
           </p>
         </div>
 
+        {hasDayList && <CaffeineDayList doses={doses} viewedDate={date} />}
+
         <KineticsDoseChips
-          title={t('diary.caffeine.contributingDoses', 'Recent Doses (48h)')}
-          doses={recentDoses.map((dose) => ({
+          title={
+            hasDayList
+              ? t('diary.caffeine.earlierDoses', 'Earlier Doses (48h)')
+              : t('diary.caffeine.contributingDoses', 'Recent Doses (48h)')
+          }
+          doses={chipDoses.map((dose) => ({
             at: dose.at,
-            label: dose.name || t('diary.caffeineCard.dose', 'Dose'),
+            label:
+              dose.kind === 'health_sync'
+                ? t('diary.caffeine.syncedDoseName', 'Caffeine')
+                : dose.name || t('diary.caffeineCard.dose', 'Dose'),
             amount: `${dose.mg}mg`,
           }))}
           viewedDate={date}

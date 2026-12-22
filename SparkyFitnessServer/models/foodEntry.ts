@@ -9,6 +9,7 @@ import { log } from '../config/logging.js';
 import format from 'pg-format';
 import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
@@ -901,6 +902,7 @@ async function getFoodEntriesByDate(userId: string, selectedDate: string) {
        LEFT JOIN food_variants fv ON fe.variant_id = fv.id
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1 AND fe.entry_date = $2
+         AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY mt.sort_order ASC, fe.entry_time ASC NULLS LAST, fe.created_at`,
       [userId, selectedDate]
     );
@@ -971,6 +973,7 @@ async function getFoodEntriesByDateAndMealType(
        WHERE fe.user_id = $1
           AND fe.entry_date = $2
           AND (LOWER(mt.name) = LOWER($3) OR fe.meal_type_id::text = $3)
+          AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY fe.created_at ASC, fe.id ASC`,
       [userId, date, mealType]
     );
@@ -1043,6 +1046,7 @@ async function getFoodEntriesByDateRange(
        LEFT JOIN food_entry_meals fem ON fe.food_entry_meal_id = fem.id
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1 AND fe.entry_date BETWEEN $2 AND $3
+         AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY fe.entry_date, mt.sort_order ASC`,
       [userId, startDate, endDate]
     );
@@ -1201,6 +1205,7 @@ async function copyFoodEntriesWithReview({
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
          AND ${sourceFilter}
+         AND NOT ${standaloneCaffeineSql('fe')}
        FOR SHARE`,
       sourceParams
     )) as { rows: ReviewedSourceEntry[] };
@@ -1742,6 +1747,7 @@ async function getRecentFoodEntries(userId: string, limit: number) {
        LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
        LEFT JOIN foods f ON f.id = fe.food_id
        WHERE fe.user_id = $1
+         AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY fe.entry_date DESC, fe.created_at DESC
        LIMIT $2`,
       [userId, limit]
