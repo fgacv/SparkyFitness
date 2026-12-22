@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getNutrientDosesForWindow } from '../models/foodMisc.js';
 import { getClient } from '../db/poolManager.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
@@ -30,7 +31,8 @@ describe('getNutrientDosesForWindow with alcohol_g', () => {
   }
 
   it('scales alcohol_g by quantity over serving size, like caffeine', async () => {
-    const { sql } = await sqlFor('alcohol_g');
+    const query = await sqlFor('alcohol_g');
+    const sql = query.sql.replace(standaloneCaffeineSql('fe'), '');
 
     expect(sql).toContain(
       '(fe.alcohol_g * fe.quantity / NULLIF(fe.serving_size, 0))::numeric AS amount'
@@ -55,8 +57,11 @@ describe('getNutrientDosesForWindow with alcohol_g', () => {
     ]) {
       expect(alcohol.sql).toContain(bound);
     }
-    expect(alcohol.sql.replaceAll('alcohol_g', 'caffeine_mg')).toBe(
-      caffeine.sql
-    );
+    // The standalone flag names every nutrient column whatever is being dosed.
+    const withoutFlag = (sql: string) =>
+      sql.replace(standaloneCaffeineSql('fe'), '');
+    expect(
+      withoutFlag(alcohol.sql).replaceAll('alcohol_g', 'caffeine_mg')
+    ).toBe(withoutFlag(caffeine.sql));
   });
 });

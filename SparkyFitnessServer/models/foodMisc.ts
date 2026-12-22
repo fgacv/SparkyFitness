@@ -14,6 +14,7 @@ import {
   supplementCustomTotals,
 } from './supplementSql.js';
 import { PREFERRED_DEFAULT_VARIANT_JOIN_SQL } from './providerGradeInvalidation.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 const DEFAULT_VARIANT_JSON_SQL = `
   json_build_object(
@@ -819,6 +820,10 @@ type DoseNutrientField = Extract<
 
 export interface RawNutrientDose {
   source: 'food' | 'supplement';
+  /** food_entries id and source; null for a supplement. */
+  entry_id?: string | null;
+  entry_source?: string | null;
+  is_standalone_caffeine?: boolean;
   entry_date: string;
   entry_time: string | null;
   meal_default_time: string | null;
@@ -845,6 +850,9 @@ async function getNutrientDosesForWindow(
     const foodSql = `
       SELECT 
         'food' AS source,
+        fe.id::text AS entry_id,
+        fe.source AS entry_source,
+        ${standaloneCaffeineSql('fe')} AS is_standalone_caffeine,
         fe.entry_date::text AS entry_date,
         fe.entry_time::text AS entry_time,
         COALESCE(umv.default_time, mt.default_time)::text AS meal_default_time,
@@ -870,6 +878,9 @@ async function getNutrientDosesForWindow(
     const suppSql = `
       SELECT
         'supplement' AS source,
+        NULL::text AS entry_id,
+        NULL::text AS entry_source,
+        FALSE AS is_standalone_caffeine,
         me.entry_date::text AS entry_date,
         NULL::text AS entry_time,
         NULL::text AS meal_default_time,
@@ -897,6 +908,9 @@ async function getNutrientDosesForWindow(
     return result.rows.map(
       (r: {
         source: 'food' | 'supplement';
+        entry_id: string | null;
+        entry_source: string | null;
+        is_standalone_caffeine: boolean;
         entry_date: string;
         entry_time: string | null;
         meal_default_time: string | null;
@@ -905,6 +919,9 @@ async function getNutrientDosesForWindow(
         name: string;
       }) => ({
         source: r.source,
+        entry_id: r.entry_id,
+        entry_source: r.entry_source,
+        is_standalone_caffeine: r.is_standalone_caffeine,
         entry_date:
           typeof r.entry_date === 'string' && r.entry_date.includes('T')
             ? r.entry_date.split('T')[0]
@@ -923,6 +940,31 @@ async function getNutrientDosesForWindow(
   }
 }
 
+/**
+ * The day's standalone synced caffeine (see standaloneCaffeineSql), scaled like
+ * the dose query. The diary reads leave these rows out, so the daily summary
+ * asks here.
+ */
+async function getStandaloneCaffeineMg(
+  userId: string,
+  date: string
+): Promise<number> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT SUM(fe.caffeine_mg * fe.quantity / NULLIF(fe.serving_size, 0))::numeric AS caffeine_mg
+       FROM food_entries fe
+       WHERE fe.user_id = $1
+         AND fe.entry_date = $2
+         AND ${standaloneCaffeineSql('fe')}`,
+      [userId, date]
+    );
+    return Number(result.rows[0]?.caffeine_mg) || 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { getFoodDataProviderById };
 export { getRecentFoods };
 export { getTopFoods };
@@ -935,6 +977,7 @@ export { clearUserIgnoredUpdate };
 export { getFoodDerivedWaterMlForDate };
 export { getFoodDerivedWaterMlByDateRange };
 export { getNutrientDosesForWindow };
+export { getStandaloneCaffeineMg };
 export default {
   getFoodDataProviderById,
   getRecentFoods,
@@ -951,4 +994,5 @@ export default {
   getFoodDerivedWaterMlForDate,
   getFoodDerivedWaterMlByDateRange,
   getNutrientDosesForWindow,
+  getStandaloneCaffeineMg,
 };

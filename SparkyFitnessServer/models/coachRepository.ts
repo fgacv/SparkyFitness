@@ -7,6 +7,7 @@ import {
   workoutEntryPredicateSql,
   workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Aggregate queries backing the chatbot coach tools (sparky_get_health_summary,
 // sparky_analyze_trends, sparky_get_30day_trends, sparky_detect_patterns,
@@ -30,7 +31,8 @@ async function getNutritionAggregates(
     const result = await client.query(
       `SELECT COUNT(*)::int AS entry_count
        FROM food_entries
-       WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3`,
+       WHERE user_id = $1 AND entry_date >= $2 AND entry_date <= $3
+         AND NOT ${standaloneCaffeineSql('food_entries')}`,
       [userId, startDate, endDate]
     );
     return result.rows[0];
@@ -132,6 +134,7 @@ async function getDailyCalorieSeries(
       `SELECT entry_date, SUM(calories * quantity / NULLIF(serving_size, 0))::numeric AS daily_calories
        FROM food_entries
        WHERE user_id = $1 AND entry_date > ($3::date - $2::int) AND entry_date <= $3::date
+         AND NOT ${standaloneCaffeineSql('food_entries')}
        GROUP BY entry_date
        ORDER BY entry_date ASC`,
       [userId, days, today]
@@ -156,6 +159,7 @@ async function get30DayFoodAggregates(userId: string, endDate: string) {
                 SUM(protein * quantity / NULLIF(serving_size, 0)) AS daily_protein
          FROM food_entries
          WHERE user_id = $1 AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date
+           AND NOT ${standaloneCaffeineSql('food_entries')}
          GROUP BY entry_date
        ) sub`,
       [userId, endDate]
@@ -279,6 +283,7 @@ async function getDailyCorrelationRows(
           SUM(iron * quantity / NULLIF(serving_size, 0)) as iron
         FROM food_entries
         WHERE user_id = $1 AND entry_date > $3::date - $2::int AND entry_date <= $3::date
+          AND NOT ${standaloneCaffeineSql('food_entries')}
         GROUP BY entry_date
       ),
       daily_sleep AS (

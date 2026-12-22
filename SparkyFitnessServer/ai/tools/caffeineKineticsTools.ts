@@ -31,7 +31,7 @@ const VALID_ACTIONS = [...CAFFEINE_KINETICS_ACTIONS];
 // `date` precisely so a multi-day list can be read unambiguously.
 interface CaffeineKineticsForChat extends Omit<
   CaffeineActiveResponse,
-  'doses' | 'bedtime_at'
+  'doses' | 'bedtime_at' | 'daily_intake'
 > {
   doses: Array<{
     date: string;
@@ -57,7 +57,13 @@ function toLocalDisplayTimes(
   date: string,
   dailyGoalMg: number | null
 ): CaffeineKineticsForChat {
-  const { doses, bedtime_at: _bedtimeAt, ...rest } = data;
+  // daily_intake is left out: total_mg_for_date and daily_goal_mg say the same.
+  const {
+    doses,
+    bedtime_at: _bedtimeAt,
+    daily_intake: _dailyIntake,
+    ...rest
+  } = data;
   const localDoses = doses.map((dose) => withLocalDateTime(dose, tz));
   const totalMgForDate = localDoses
     .filter((dose) => dose.date === date)

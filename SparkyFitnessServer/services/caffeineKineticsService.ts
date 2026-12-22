@@ -2,6 +2,8 @@ import { getNutrientDosesForWindow } from '../models/foodMisc.js';
 import { getUserPreferences } from '../models/preferenceRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { resolveDoseInstant } from '../utils/doseInstant.js';
+import { log } from '../config/logging.js';
+import goalService from './goalService.js';
 import {
   addDays,
   localDateTimeToUtc,
@@ -13,12 +15,32 @@ import {
   CAFFEINE_BEDTIME_THRESHOLD_MG,
   DEFAULT_CAFFEINE_HALF_LIFE_HOURS,
 } from '@workspace/shared';
-import type { CaffeineActiveResponse, CaffeineDose } from '@workspace/shared';
+import type {
+  CaffeineActiveResponse,
+  CaffeineDoseApi,
+} from '@workspace/shared';
 
 export interface CaffeineKineticsOptions {
   date: string;
   now?: string | number | Date;
   doseMg?: number;
+}
+
+/** The day's caffeine goal in mg, or null when unset, 0 or unreadable. */
+async function caffeineLimitMg(
+  userId: string,
+  date: string
+): Promise<number | null> {
+  try {
+    const goals = (await goalService.getUserGoals(userId, date)) as Record<
+      string,
+      unknown
+    >;
+    return Number(goals?.caffeine_mg) || null;
+  } catch (error) {
+    log('warn', `Caffeine goal fetch failed for user ${userId}:`, error);
+    return null;
+  }
 }
 
 export async function getActiveCaffeineKinetics(
@@ -56,16 +78,14 @@ export async function getActiveCaffeineKinetics(
   const startDate = addDays(date, -2);
   const endDate = bedtimeCalendarDate;
 
-  const rawDoses = await getNutrientDosesForWindow(
-    userId,
-    startDate,
-    endDate,
-    'caffeine_mg'
-  );
+  const [rawDoses, limitMg] = await Promise.all([
+    getNutrientDosesForWindow(userId, startDate, endDate, 'caffeine_mg'),
+    caffeineLimitMg(userId, date),
+  ]);
 
   let hasEstimatedTimes = false;
   const windowEndMs = new Date(bedtimeAt).getTime() + 2 * 60 * 60 * 1000;
-  const rawDosesMapped: CaffeineDose[] = [];
+  const rawDosesMapped: CaffeineDoseApi[] = [];
 
   for (const raw of rawDoses) {
     const { at: atInstant, isEstimated } = resolveDoseInstant(raw, tz);
@@ -80,11 +100,22 @@ export async function getActiveCaffeineKinetics(
         mg: raw.amount,
         name: raw.name,
         is_estimated: isEstimated,
+        kind:
+          raw.source === 'supplement'
+            ? 'supplement'
+            : raw.is_standalone_caffeine
+              ? 'health_sync'
+              : 'food',
+        source: raw.entry_source ?? null,
+        ...(raw.entry_id ? { entry_id: raw.entry_id } : {}),
+        entry_date: raw.entry_date,
       });
     }
   }
 
   const doses = rawDosesMapped;
+  // The requested day's own intake, whatever the bedtime window above cut.
+  const dayDoses = rawDoses.filter((raw) => raw.entry_date === date);
 
   // Order by the resolved instant, not by the SQL ordering. That ORDER BY sorts
   // on COALESCE(entry_time, meal_default_time, '12:00'), and a supplement dose
@@ -134,6 +165,11 @@ export async function getActiveCaffeineKinetics(
     cutoff_dose_mg: doseMg,
     threshold_mg: CAFFEINE_BEDTIME_THRESHOLD_MG,
     has_estimated_times: hasEstimatedTimes,
+    daily_intake: {
+      total_mg: dayDoses.reduce((sum, raw) => sum + raw.amount, 0),
+      count: dayDoses.length,
+      limit_mg: limitMg,
+    },
   };
 }
 
